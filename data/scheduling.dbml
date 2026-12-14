@@ -1,0 +1,98 @@
+// ERD сервиса записи.
+// Владелец: сервис записи. СУБД: PostgreSQL, схема public.
+// Источник: SRC-001 (context/sources/2026-11-28-admin-interview.md).
+// Связан с процессом specs/cancel-appointment.md и API specs/api/cancel-appointment.md.
+
+Table patient {
+  id uuid [pk]
+  full_name text [not null]
+  phone text [not null]
+  email text
+  created_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    phone [unique]
+    email
+  }
+}
+
+Table doctor {
+  id uuid [pk]
+  full_name text [not null]
+  specialty text [not null]
+  active boolean [not null, default: true]
+}
+
+Table slot {
+  id uuid [pk]
+  doctor_id uuid [not null, ref: > doctor.id]
+  start_at timestamptz [not null]
+  end_at timestamptz [not null]
+  status text [not null, default: 'free'] // free | booked | blocked
+  created_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (doctor_id, start_at) [unique]
+    status
+  }
+}
+
+Table appointment {
+  id uuid [pk]
+  slot_id uuid [not null, ref: > slot.id]
+  patient_id uuid [not null, ref: > patient.id]
+  status text [not null] // booked | cancelled | late_cancelled | no_show | completed | rescheduled
+  price_amount numeric(10,2) [not null, default: 0] // стоимость приёма
+  late_cancel boolean [not null, default: false]
+  fee_amount numeric(10,2) [not null, default: 0] // сумма сбора
+  fee_status text [not null, default: 'not_required'] // not_required | pending | charged | failed
+  payment_status text [not null, default: 'not_paid'] // not_paid | prepaid | refunded
+  rescheduled_from_id uuid [ref: > appointment.id]
+  created_at timestamptz [not null, default: `now()`]
+  cancelled_at timestamptz
+
+  indexes {
+    (slot_id, status)
+    patient_id
+    status
+  }
+
+  Note: 'Один активный слот — одна запись. Уникальность активной записи обеспечивает slot.status = booked, а не уникальный индекс: после отмены слот освобождается, история остаётся в status_history'
+}
+
+Table waitlist {
+  id uuid [pk]
+  doctor_id uuid [not null, ref: > doctor.id]
+  date date [not null]
+  patient_id uuid [not null, ref: > patient.id]
+  slot_id uuid [ref: > slot.id] // заполняется при предложении слота
+  status text [not null, default: 'waiting'] // waiting | offered | accepted | expired | cancelled
+  created_at timestamptz [not null, default: `now()`]
+  offered_at timestamptz
+  expires_at timestamptz
+
+  indexes {
+    (doctor_id, date, status)
+    (patient_id, status)
+  }
+}
+
+Table status_history {
+  id uuid [pk]
+  appointment_id uuid [not null, ref: > appointment.id]
+  status text [not null]
+  reason text
+  actor text [not null] // patient | admin | system
+  changed_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (appointment_id, changed_at)
+  }
+}
+
+Ref: appointment.slot_id > slot.id
+Ref: appointment.patient_id > patient.id
+Ref: appointment.rescheduled_from_id > appointment.id
+Ref: waitlist.doctor_id > doctor.id
+Ref: waitlist.patient_id > patient.id
+Ref: status_history.appointment_id > appointment.id
